@@ -192,6 +192,26 @@ export async function releaseWasmHashes(fullName: string): Promise<Map<string, s
   return hashes;
 }
 
+/**
+ * Repo owned by `ownerId` holding a GitHub artifact attestation (build provenance) for the
+ * `sha256` digest, e.g. from stellar-expert/soroban-build-workflow; null when there is none.
+ */
+export async function attestedRepo(
+  login: string,
+  ownerId: number,
+  sha256: string,
+): Promise<string | null> {
+  const body = await rest<{ attestations?: { repository_id: number }[] }>(
+    `/users/${encodeURIComponent(login)}/attestations/sha256:${sha256}?per_page=10`,
+  );
+  const ids = [...new Set((body?.attestations ?? []).map((a) => a.repository_id))].slice(0, 5);
+  for (const id of ids) {
+    const repo = await rest<{ full_name: string; owner: { id: number } }>(`/repositories/${id}`);
+    if (repo?.owner.id === ownerId) return repo.full_name;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Builder activity
 // ---------------------------------------------------------------------------

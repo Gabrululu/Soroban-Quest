@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { allowVerification, claimOnce } from "@/lib/server/runtime";
 import { hasValidWalletSession, hmac, randomHex, walletSessionToken } from "@/lib/server/secret";
+import { GithubUnavailable } from "@/lib/server/github";
 import { currentGithubId } from "@/lib/server/github-session";
 import { identityStore } from "@/lib/server/identity-store";
 import { verifyMessageSignature } from "@/lib/stellar/signature";
@@ -9,7 +10,12 @@ import { isValidStrKey } from "@/lib/stellar/strkey";
 import { getQuest } from "@/lib/quests/data";
 import type { Quest } from "@/lib/quests/types";
 import { HORIZON, NetworkUnavailable } from "@/lib/server/chain";
-import { checkContractQuest, checkPayment } from "@/lib/server/quest-checks";
+import {
+  checkContractQuest,
+  checkMultisig,
+  checkPayment,
+  type CheckContext,
+} from "@/lib/server/quest-checks";
 import { progressStore } from "@/lib/server/progress-store";
 import {
   LEADERBOARD_SORTS,
@@ -180,10 +186,14 @@ export const verifyQuest = createServerFn({ method: "POST" })
       };
     }
 
-    const result = await runQuestCheck(quest, data.proof, data.address);
+    const result = await runQuestCheck(
+      quest,
+      data.proof,
+      data.address,
+      quest.verification.type === "BUILD_ATTESTED" ? await githubContext(data.address) : {},
+    );
     if (!result.ok) return result;
-    const proof =
-      quest.verification.type === "TRANSACTION_EXISTS" ? data.proof.toLowerCase() : data.proof;
+    const proof = isHashProof(quest) ? data.proof.toLowerCase() : data.proof;
     const outcome = await store.record(data.address, quest.slug, proof, quest.rewards.xp);
     if (outcome === "proof-used") {
       return {
@@ -195,20 +205,41 @@ export const verifyQuest = createServerFn({ method: "POST" })
     return result;
   });
 
+/** Quests proven by a transaction hash rather than a contract ID. */
+const isHashProof = (quest: Quest) =>
+  quest.verification.type === "TRANSACTION_EXISTS" ||
+  quest.verification.type === "MULTISIG_TRANSACTION";
+
+/** The signed-in GitHub account, only if `address` is one of its linked wallets. */
+async function githubContext(address: string): Promise<CheckContext> {
+  const id = await currentGithubId();
+  if (id === undefined) return {};
+  const ids = identityStore();
+  const [user, wallets] = await Promise.all([ids.user(id), ids.wallets(id)]);
+  return user && wallets.includes(address) ? { github: { id, login: user.login } } : {};
+}
+
 /** Run the on-chain check for `quest`; network outages become a "try again" result. */
-async function runQuestCheck(quest: Quest, proof: string, address: string): Promise<VerifyResult> {
+async function runQuestCheck(
+  quest: Quest,
+  proof: string,
+  address: string,
+  context: CheckContext,
+): Promise<VerifyResult> {
   try {
     if (quest.verification.type === "WALLET_CONNECTED") {
       return { ok: false, message: "Esta misión se verifica firmando con tu billetera." };
     }
-    if (quest.verification.type === "TRANSACTION_EXISTS") {
+    if (isHashProof(quest)) {
       if (!/^[a-fA-F0-9]{64}$/.test(proof)) {
         return {
           ok: false,
           message: "El hash de la transacción debe tener 64 caracteres hexadecimales.",
         };
       }
-      return await checkPayment(proof.toLowerCase(), address);
+      return quest.verification.type === "MULTISIG_TRANSACTION"
+        ? await checkMultisig(quest, proof.toLowerCase(), address)
+        : await checkPayment(proof.toLowerCase(), address);
     }
     if (!/^C[A-Z2-7]{55}$/.test(proof) || !isValidStrKey("contract", proof)) {
       return {
@@ -216,12 +247,15 @@ async function runQuestCheck(quest: Quest, proof: string, address: string): Prom
         message: "El ID del contrato debe comenzar con C, tener 56 caracteres y estar completo.",
       };
     }
-    return await checkContractQuest(quest, proof, address);
+    return await checkContractQuest(quest, proof, address, context);
   } catch (error) {
-    if (error instanceof NetworkUnavailable) {
+    if (error instanceof NetworkUnavailable || error instanceof GithubUnavailable) {
       return {
         ok: false,
-        message: "La red de pruebas no respondió a tiempo. Inténtalo de nuevo en un momento.",
+        message:
+          error instanceof GithubUnavailable
+            ? "GitHub no respondió a tiempo. Inténtalo de nuevo en un momento."
+            : "La red de pruebas no respondió a tiempo. Inténtalo de nuevo en un momento.",
       };
     }
     throw error;

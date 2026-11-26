@@ -1,16 +1,29 @@
 import type { Quest } from "@/lib/quests/types";
 import type { VerifyResult } from "@/lib/stellar.functions";
+import { verifyTransactionSignature } from "@/lib/stellar/signature";
 import {
   contractEvents,
   contractExists,
+  contractInstanceTtl,
+  contractWasmHash,
   findDeployment,
+  horizonAccount,
+  horizonTransaction,
   issuedAssetBySac,
+  originalWasmHash,
   randomAccountAddress,
   simulateCall,
   tokenFlows,
+  wasmVersionsFromStellarExpert,
   type Deployment,
 } from "./chain";
 import { HORIZON } from "./chain";
+import { attestedRepo } from "./github";
+
+/** GitHub account of the player, for checks that need it (BUILD_ATTESTED). */
+export interface CheckContext {
+  github?: { id: number; login: string };
+}
 
 const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
 const day = (iso: string | undefined) => iso?.slice(0, 19).replace("T", " ") ?? "—";
@@ -76,6 +89,7 @@ export async function checkContractQuest(
   quest: Quest,
   contractId: string,
   address: string,
+  context: CheckContext = {},
 ): Promise<VerifyResult> {
   const type = quest.verification.type;
   if (type === "ASSET_ISSUED") return checkAsset(quest, contractId, address);
@@ -110,6 +124,12 @@ export async function checkContractQuest(
       return checkEvents(quest, contractId, address, deployment, deployed);
     case "TESTS_PASSED":
       return checkExploitSuite(contractId, address, deployed);
+    case "STORAGE_TTL":
+      return checkTtl(quest, contractId, deployed);
+    case "CONTRACT_UPGRADED":
+      return checkUpgrade(quest, contractId, address, deployed);
+    case "BUILD_ATTESTED":
+      return checkAttestation(contractId, context, deployed);
     default:
       return fail("Esta verificación todavía no está disponible.");
   }
@@ -150,12 +170,13 @@ async function checkEvents(
   const counts: Record<string, string> = {};
 
   for (const req of quest.verification.events ?? []) {
-    const accounts = new Set(
+    let accounts = new Set(
       events
         .filter((e) => !req.names || (e.name !== undefined && req.names.includes(e.name)))
         .map((e) => e.account)
         .filter((a): a is string => !!a && !(req.excludePlayer && a === address)),
     );
+    if (req.deployedByPlayer) accounts = await playerContracts(accounts, address, req.minAccounts);
     counts[req.names?.join(" / ") ?? "Cuentas distintas"] = String(accounts.size);
     if (accounts.size < req.minAccounts) missing.push(req.label);
   }
@@ -170,6 +191,195 @@ async function checkEvents(
     ok: true,
     message: "Eventos confirmados en la red de pruebas de Soroban.",
     details: { ...details, Eventos: String(events.length), ...counts },
+  };
+}
+
+/** The contract addresses in `candidates` deployed by `address`, stopping once `enough` match. */
+async function playerContracts(
+  candidates: Set<string>,
+  address: string,
+  enough: number,
+): Promise<Set<string>> {
+  const mine = new Set<string>();
+  for (const candidate of [...candidates].filter((a) => a.startsWith("C")).slice(0, 10)) {
+    if (await findDeployment(address, candidate)) mine.add(candidate);
+    if (mine.size >= enough) break;
+  }
+  return mine;
+}
+
+/** STORAGE_TTL: the contract instance was extended well beyond the default rent. */
+async function checkTtl(
+  quest: Quest,
+  contractId: string,
+  details: Record<string, string>,
+): Promise<VerifyResult> {
+  const min = quest.verification.ttl?.minLedgers ?? 0;
+  const ttl = await contractInstanceTtl(contractId);
+  if (ttl === null) return fail("No pudimos leer la instancia del contrato en la red de pruebas.");
+  const days = (ledgers: number) => `${Math.round((ledgers * 5) / 86_400)} días`;
+  const info = {
+    ...details,
+    "Vida restante": `${ttl.toLocaleString("es")} registros (≈${days(ttl)})`,
+  };
+  if (ttl < min) {
+    return {
+      ok: false,
+      message: `La instancia vive ${ttl.toLocaleString("es")} registros más (≈${days(ttl)}); extiéndela al menos a ${min.toLocaleString("es")} (≈${days(min)}) con extend_ttl o stellar contract extend.`,
+      details: info,
+    };
+  }
+  return {
+    ok: true,
+    message: "Alquiler pagado: la instancia de tu contrato seguirá viva.",
+    details: info,
+  };
+}
+
+/** CONTRACT_UPGRADED: different WASM than at creation, and the new code answers. */
+async function checkUpgrade(
+  quest: Quest,
+  contractId: string,
+  address: string,
+  details: Record<string, string>,
+): Promise<VerifyResult> {
+  const rules = quest.verification.upgrade ?? { versionFn: "version", minVersion: 2 };
+  const current = await contractWasmHash(contractId);
+  if (!current) return fail("No pudimos leer el WASM actual del contrato.");
+  // stellar.expert's version index only ever accepts; otherwise the deployment transaction decides.
+  const versions = await wasmVersionsFromStellarExpert(contractId);
+  let original = versions.length >= 2 && versions.at(-1) === current ? versions[0] : undefined;
+  original ??= (await originalWasmHash(address, contractId)) ?? undefined;
+  if (!original) {
+    return fail(
+      "No encontramos la transacción con la que tu cuenta creó el contrato en su historial reciente.",
+    );
+  }
+  const hashes = {
+    ...details,
+    "WASM original": `${original.slice(0, 12)}…`,
+    "WASM actual": `${current.slice(0, 12)}…`,
+  };
+  if (original === current) {
+    return {
+      ok: false,
+      message:
+        "El contrato todavía ejecuta el WASM con el que se creó. Sube la versión nueva (stellar contract upload) e invoca upgrade con su hash.",
+      details: hashes,
+    };
+  }
+  const version = await simulateCall(contractId, rules.versionFn, [], { source: address });
+  const value = version.ok ? Number(version.value) : NaN;
+  if (!(value >= rules.minVersion)) {
+    return {
+      ok: false,
+      message: `El código cambió, pero ${rules.versionFn}() debe devolver al menos ${rules.minVersion}.`,
+      details: hashes,
+    };
+  }
+  return {
+    ok: true,
+    message: "Actualización confirmada: mismo contrato, mismo estado, código nuevo.",
+    details: { ...hashes, Versión: String(value) },
+  };
+}
+
+/** BUILD_ATTESTED: the deployed WASM was built and attested by a workflow in the player's repo. */
+async function checkAttestation(
+  contractId: string,
+  context: CheckContext,
+  details: Record<string, string>,
+): Promise<VerifyResult> {
+  if (!context.github) {
+    return fail("Inicia sesión con GitHub y vincula esta billetera para verificar el build.");
+  }
+  const hash = await contractWasmHash(contractId);
+  if (!hash) return fail("No pudimos leer el WASM del contrato en la red de pruebas.");
+  const repo = await attestedRepo(context.github.login, context.github.id, hash);
+  const info = { ...details, "SHA-256": `${hash.slice(0, 16)}…` };
+  if (!repo) {
+    return {
+      ok: false,
+      message: `No hay una atestación de GitHub para este WASM en los repositorios de @${context.github.login}. Despliega el .wasm que publicó el workflow de release, no uno compilado en tu máquina.`,
+      details: info,
+    };
+  }
+  return {
+    ok: true,
+    message: `Build verificado: GitHub Actions compiló y atestó en ${repo} el WASM que desplegaste.`,
+    details: { ...info, Repositorio: repo },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// MULTISIG_TRANSACTION
+// ---------------------------------------------------------------------------
+
+/**
+ * A transaction from a separate shared account with several signers, co-signed by the player:
+ * every signature is checked against the account's signers over the transaction hash.
+ */
+export async function checkMultisig(
+  quest: Quest,
+  hash: string,
+  address: string,
+): Promise<VerifyResult> {
+  const rules = quest.verification.multisig ?? { minSigners: 2, minThreshold: 2 };
+  const tx = await horizonTransaction(hash);
+  if (!tx) return fail("No encontramos una transacción con ese hash en la red de pruebas.");
+  if (!tx.successful) return fail("La transacción falló. Corrígela y vuelve a enviarla.");
+  const shared = tx.source_account;
+  if (shared === address) {
+    return fail(
+      "La transacción sale de tu cuenta principal. Usa una cuenta compartida aparte: si tu cuenta principal exige varias firmas, no podrás desplegar sola en las siguientes misiones.",
+    );
+  }
+  const account = await horizonAccount(shared);
+  if (!account) return fail("La cuenta compartida ya no existe en la red de pruebas.");
+  const signers = account.signers.filter((s) => s.weight > 0 && s.type === "ed25519_public_key");
+  const details = {
+    "Cuenta compartida": short(shared),
+    Firmantes: String(signers.length),
+    "Umbral medio": String(account.thresholds.med_threshold),
+  };
+  if (!signers.some((s) => s.key === address)) {
+    return {
+      ok: false,
+      message: `Tu cuenta (${short(address)}) no es firmante de ${short(shared)}.`,
+      details,
+    };
+  }
+  if (signers.length < rules.minSigners || account.thresholds.med_threshold < rules.minThreshold) {
+    return {
+      ok: false,
+      message: `La cuenta compartida necesita al menos ${rules.minSigners} firmantes y umbral medio ${rules.minThreshold} (ahora: ${signers.length} y ${account.thresholds.med_threshold}).`,
+      details,
+    };
+  }
+  const signedBy = new Set<string>();
+  for (const signature of tx.signatures.slice(0, 20)) {
+    for (const signer of signers) {
+      if (
+        !signedBy.has(signer.key) &&
+        (await verifyTransactionSignature(signer.key, hash, signature))
+      ) {
+        signedBy.add(signer.key);
+        break;
+      }
+    }
+  }
+  if (!signedBy.has(address) || signedBy.size < rules.minThreshold) {
+    return {
+      ok: false,
+      message: `La transacción debe llevar al menos ${rules.minThreshold} firmas de firmantes distintos, una de ellas tuya (tiene ${signedBy.size}).`,
+      details,
+    };
+  }
+  return {
+    ok: true,
+    message:
+      "Consejo reunido: la cuenta compartida solo se movió con varias firmas, y una era tuya.",
+    details: { ...details, "Firmas válidas": String(signedBy.size), Fecha: day(tx.created_at) },
   };
 }
 

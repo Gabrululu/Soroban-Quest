@@ -5,6 +5,7 @@ import {
   encodeStrKey,
 } from "@/lib/stellar/strkey";
 import {
+  createContractWasmHash,
   decodeContractWasmHash,
   decodeScVal,
   invokeContractEnvelope,
@@ -69,6 +70,36 @@ export async function contractWasmHash(contractId: string): Promise<string | nul
   });
   const entry = result.entries?.[0]?.xdr;
   return (entry && decodeContractWasmHash(entry)) ?? null;
+}
+
+/** Ledgers left before the contract instance is archived, or null if it doesn't exist. */
+export async function contractInstanceTtl(contractId: string): Promise<number | null> {
+  const result = await rpcCall<{
+    latestLedger: number;
+    entries?: { liveUntilLedgerSeq?: number }[];
+  }>("getLedgerEntries", { keys: [contractInstanceKey(contractId)] });
+  const liveUntil = result.entries?.[0]?.liveUntilLedgerSeq;
+  return liveUntil === undefined ? null : liveUntil - result.latestLedger;
+}
+
+/** A classic transaction as Horizon reports it, or null if it doesn't exist. */
+export function horizonTransaction(hash: string) {
+  return horizon<{
+    successful: boolean;
+    source_account: string;
+    signatures: string[];
+    created_at: string;
+    ledger: number;
+    envelope_xdr: string;
+  }>(`/transactions/${hash}`);
+}
+
+/** An account's signers and thresholds, or null if it doesn't exist. */
+export function horizonAccount(address: string) {
+  return horizon<{
+    signers: { key: string; weight: number; type: string }[];
+    thresholds: { low_threshold: number; med_threshold: number; high_threshold: number };
+  }>(`/accounts/${address}`);
 }
 
 interface HorizonOperation {
@@ -152,6 +183,14 @@ export async function findDeployment(
     return { createdAt: new Date(indexed.created * 1000).toISOString() };
   }
 
+  return findDeploymentOnHorizon(address, contractId);
+}
+
+/** The create-contract operation in the player's Horizon history (authoritative; has the hash). */
+export async function findDeploymentOnHorizon(
+  address: string,
+  contractId: string,
+): Promise<Deployment | null> {
   let found: Deployment | null = null;
   await scanOperations(address, async (op) => {
     if (
@@ -168,6 +207,37 @@ export async function findDeployment(
     return true;
   });
   return found;
+}
+
+/**
+ * WASM hashes a contract has run, oldest first, per stellar.expert's version index. Only ever used
+ * to accept (empty on any failure): callers fall back to the deployment transaction on Horizon.
+ */
+export async function wasmVersionsFromStellarExpert(contractId: string): Promise<string[]> {
+  try {
+    const res = await fetch(
+      `${STELLAR_EXPERT}/contract/${contractId}/versions?order=asc&limit=10`,
+      {
+        signal: AbortSignal.timeout(3000),
+      },
+    );
+    if (!res.ok) return [];
+    const body = (await res.json()) as { _embedded?: { records?: { wasm?: string }[] } };
+    return (body._embedded?.records ?? []).map((r) => r.wasm ?? "").filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** WASM hash the contract was created with, from its deployment transaction on Horizon. */
+export async function originalWasmHash(
+  address: string,
+  contractId: string,
+): Promise<string | null> {
+  const deployment = await findDeploymentOnHorizon(address, contractId);
+  if (!deployment?.hash) return null;
+  const tx = await horizonTransaction(deployment.hash);
+  return (tx && createContractWasmHash(tx.envelope_xdr)) ?? null;
 }
 
 /** Token movements into / out of `contractId` in operations the player sent (deposit, release…). */

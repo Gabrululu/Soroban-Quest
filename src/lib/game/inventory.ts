@@ -22,11 +22,25 @@ export const INVENTORY_CATALOG: (InventoryItem & { unlockedBy: string })[] = [
     unlockedBy: "first-payment",
   },
   {
+    id: "multisig",
+    name: "Multifirma",
+    icon: "🗝",
+    description: "Una cuenta que solo se mueve cuando varias llaves están de acuerdo.",
+    unlockedBy: "the-council",
+  },
+  {
     id: "stellar-cli",
     name: "Stellar CLI",
     icon: "🖥",
     description: "Crea, despliega e invoca contratos desde la terminal.",
     unlockedBy: "first-contract",
+  },
+  {
+    id: "state-archive",
+    name: "Archivo de estado",
+    icon: "📜",
+    description: "El almacenamiento se alquila: extiende su vida antes de que se archive.",
+    unlockedBy: "the-archive",
   },
   {
     id: "rust-basics",
@@ -62,6 +76,20 @@ export const INVENTORY_CATALOG: (InventoryItem & { unlockedBy: string })[] = [
     icon: "🔐",
     description: "Fondos retenidos hasta que ambas partes estén conformes.",
     unlockedBy: "the-freelancer",
+  },
+  {
+    id: "contract-client",
+    name: "Cliente de contratos",
+    icon: "📡",
+    description: "Un contrato que llama a otro y firma con su propia dirección.",
+    unlockedBy: "the-relay",
+  },
+  {
+    id: "upgrade-key",
+    name: "Llave de actualización",
+    icon: "♻",
+    description: "Cambia el código de un contrato sin perder su estado.",
+    unlockedBy: "the-upgrade",
   },
   {
     id: "token-interface",
@@ -104,6 +132,13 @@ export const INVENTORY_CATALOG: (InventoryItem & { unlockedBy: string })[] = [
     icon: "🛡",
     description: "Autorización, saldos y entradas: las tres puertas que siempre hay que cerrar.",
     unlockedBy: "security-dungeon",
+  },
+  {
+    id: "attestation",
+    name: "Atestación de build",
+    icon: "🔏",
+    description: "Prueba de qué código y qué proceso produjeron tu WASM.",
+    unlockedBy: "verified-build",
   },
   {
     id: "dapp",

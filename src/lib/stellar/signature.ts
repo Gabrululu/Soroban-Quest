@@ -51,3 +51,25 @@ export async function verifyMessageSignature(
   }
   return false;
 }
+
+/**
+ * Check that `signer` (G…) produced `signature` (base64, as Horizon lists them) for the
+ * transaction with hash `txHash` (hex): Stellar signs ed25519 over the transaction hash itself.
+ */
+export async function verifyTransactionSignature(
+  signer: string,
+  txHash: string,
+  signature: string,
+): Promise<boolean> {
+  const sig = decodeSignature(signature);
+  if (!sig || !/^[0-9a-f]{64}$/.test(txHash)) return false;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    Uint8Array.from(decodeStrKey("account", signer)),
+    { name: "Ed25519" },
+    false,
+    ["verify"],
+  );
+  const data = Uint8Array.from(txHash.match(/../g)!.map((h) => parseInt(h, 16)));
+  return crypto.subtle.verify({ name: "Ed25519" }, key, sig, data);
+}

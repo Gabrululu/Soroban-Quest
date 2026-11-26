@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useGithub } from "@/lib/game/github";
 import { verifyQuestRepo, type ActionResult } from "@/lib/github.functions";
+import { RELEASE_WORKFLOW } from "@/lib/quests/release-workflow";
 import type { Quest } from "@/lib/quests/types";
 
 /**
@@ -55,6 +56,22 @@ export function RepoProof({ quest }: { quest: Quest }) {
       <pre className="mt-3 overflow-x-auto bg-muted p-3 font-mono text-xs text-primary">
         {`gh release create v1 target/wasm32v1-none/release/*.wasm`}
       </pre>
+      <details className="mt-3 border-t border-border pt-3">
+        <summary className="label-xs cursor-pointer text-muted-foreground hover:text-foreground">
+          Recomendado: release reproducible con GitHub Actions
+        </summary>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Guarda esto como <span className="font-mono">.github/workflows/release.yml</span> (ajusta
+          relative_path y package a tu contrato). Cada tag <span className="font-mono">v*</span>{" "}
+          compila el contrato, crea el release con el .wasm y una atestación de origen. Despliega el
+          archivo del release (
+          <span className="font-mono">gh release download --pattern &apos;*.wasm&apos;</span>): su
+          hash es el que se compara.
+        </p>
+        <pre className="mt-2 overflow-x-auto bg-muted p-3 font-mono text-xs text-foreground/90">
+          {RELEASE_WORKFLOW}
+        </pre>
+      </details>
 
       {!me.user ? (
         <a href={signInUrl()} className="mt-4 inline-flex text-xs font-semibold underline">

@@ -218,3 +218,84 @@ export function decodeContractWasmHash(base64: string): string | undefined {
     return undefined;
   }
 }
+
+const hex = (bytes: Uint8Array) =>
+  Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+
+function skipMuxedAccount(r: Reader) {
+  if (r.u32() === 0x100) r.u64(); // KEY_TYPE_MUXED_ED25519: id, then the key
+  r.fixed(32);
+}
+
+function skipScAddress(r: Reader) {
+  switch (r.u32()) {
+    case 0: // ACCOUNT: PublicKey
+      r.u32();
+      r.fixed(32);
+      return;
+    case 2: // MUXED_ACCOUNT: id + key
+      r.u64();
+      r.fixed(32);
+      return;
+    case 3: // CLAIMABLE_BALANCE: ClaimableBalanceID (type + hash)
+      r.u32();
+      r.fixed(32);
+      return;
+    default: // CONTRACT, LIQUIDITY_POOL: 32-byte hash
+      r.fixed(32);
+  }
+}
+
+function skipPreconditions(r: Reader) {
+  const type = r.u32();
+  if (type === 1) {
+    r.u64();
+    r.u64();
+  } else if (type === 2) {
+    if (r.u32()) r.fixed(16); // timeBounds: two uint64
+    if (r.u32()) r.fixed(8); // ledgerBounds: two uint32
+    if (r.u32()) r.i64(); // minSeqNum
+    r.u64(); // minSeqAge
+    r.u32(); // minSeqLedgerGap
+    for (let n = r.u32(); n > 0; n--) {
+      const signer = r.u32();
+      r.fixed(32);
+      if (signer === 3) r.string(); // ED25519_SIGNED_PAYLOAD: payload (var opaque)
+    }
+  }
+}
+
+function skipMemo(r: Reader) {
+  const type = r.u32();
+  if (type === 1) r.string();
+  else if (type === 2) r.u64();
+  else if (type === 3 || type === 4) r.fixed(32);
+}
+
+/**
+ * WASM hash (hex) a contract was created with, from the base64 TransactionEnvelope of its
+ * create-contract transaction (Horizon `envelope_xdr`). Undefined for anything else.
+ */
+export function createContractWasmHash(envelope: string): string | undefined {
+  try {
+    const r = new Reader(envelope);
+    if (r.u32() !== 2 /* ENVELOPE_TYPE_TX */) return undefined;
+    skipMuxedAccount(r);
+    r.u32(); // fee
+    r.i64(); // sequence number
+    skipPreconditions(r);
+    skipMemo(r);
+    if (r.u32() < 1) return undefined; // operations
+    if (r.u32() === 1) skipMuxedAccount(r); // operation source account
+    if (r.u32() !== 24 /* INVOKE_HOST_FUNCTION */) return undefined;
+    const fn = r.u32();
+    if (fn !== 1 && fn !== 3 /* CREATE_CONTRACT, CREATE_CONTRACT_V2 */) return undefined;
+    if (r.u32() !== 0 /* CONTRACT_ID_PREIMAGE_FROM_ADDRESS */) return undefined;
+    skipScAddress(r);
+    r.fixed(32); // salt
+    if (r.u32() !== 0 /* CONTRACT_EXECUTABLE_WASM */) return undefined;
+    return hex(r.fixed(32));
+  } catch {
+    return undefined;
+  }
+}

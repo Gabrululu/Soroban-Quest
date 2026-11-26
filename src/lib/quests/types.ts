@@ -11,6 +11,13 @@ export type Difficulty = "Introducción" | "Fácil" | "Intermedia" | "Difícil" 
  * - EVENT_EMITTED: the contract emitted the events in `events` (Soroban RPC).
  * - TESTS_PASSED: the server runs the exploit suite against the contract in simulation.
  * - CUSTOM: free-form boss quests, proven by the `events` rules.
+ * - MULTISIG_TRANSACTION: the proof is the hash of a transaction from a separate multisig account
+ *   that the player co-signs (`multisig` rules).
+ * - STORAGE_TTL: the contract instance's TTL was extended (`ttl` rules).
+ * - CONTRACT_UPGRADED: the contract now runs a different WASM than it was created with and still
+ *   answers (`upgrade` rules).
+ * - BUILD_ATTESTED: the deployed WASM has a GitHub build attestation in a repo of the player's
+ *   GitHub account (requires GitHub sign-in and a linked wallet).
  */
 export type VerificationType =
   | "WALLET_CONNECTED"
@@ -20,7 +27,11 @@ export type VerificationType =
   | "ASSET_ISSUED"
   | "EVENT_EMITTED"
   | "TESTS_PASSED"
-  | "CUSTOM";
+  | "CUSTOM"
+  | "MULTISIG_TRANSACTION"
+  | "STORAGE_TTL"
+  | "CONTRACT_UPGRADED"
+  | "BUILD_ATTESTED";
 
 export interface EventRequirement {
   /** Accepted event names (first topic, e.g. "ticket_bought"); omit to accept any event. */
@@ -29,6 +40,11 @@ export interface EventRequirement {
   minAccounts: number;
   /** Don't count the player's own address (e.g. "bought from another account"). */
   excludePlayer?: boolean;
+  /**
+   * Only count contract addresses deployed by the player. With `require_auth()` on that address
+   * in the emitting contract, this proves one of the player's contracts called another.
+   */
+  deployedByPlayer?: boolean;
   /** What the player has to do, shown when the requirement isn't met. */
   label: string;
 }
@@ -38,6 +54,24 @@ export interface AssetRequirement {
   supply: number;
   /** Accounts that must hold the asset (the issuer doesn't count). */
   minHolders: number;
+}
+
+export interface MultisigRequirement {
+  /** Signers with weight > 0 on the shared account (the player must be one of them). */
+  minSigners: number;
+  /** Medium threshold of the shared account, and distinct valid signatures on the transaction. */
+  minThreshold: number;
+}
+
+export interface TtlRequirement {
+  /** Ledgers the contract instance must still live (~5 s per ledger). */
+  minLedgers: number;
+}
+
+export interface UpgradeRequirement {
+  /** Read-only function simulated after the upgrade, returning a u32. */
+  versionFn: string;
+  minVersion: number;
 }
 
 /**
@@ -104,6 +138,12 @@ export interface Quest {
     events?: EventRequirement[];
     /** ASSET_ISSUED. */
     asset?: AssetRequirement;
+    /** MULTISIG_TRANSACTION. */
+    multisig?: MultisigRequirement;
+    /** STORAGE_TTL. */
+    ttl?: TtlRequirement;
+    /** CONTRACT_UPGRADED. */
+    upgrade?: UpgradeRequirement;
     /** Contract quests (WASM contracts only): bonus for the published source. */
     github?: GithubRequirement;
   };

@@ -89,13 +89,13 @@ function applyCompletion(
   if (prev.quests[quest.slug]?.status === "COMPLETED") return prev;
   const { achievement, item } = quest.rewards;
   const type = quest.verification.type;
+  const isTransaction = type === "TRANSACTION_EXISTS" || type === "MULTISIG_TRANSACTION";
   return {
     ...prev,
     xp: prev.xp + quest.rewards.xp,
-    transactionsVerified: prev.transactionsVerified + (type === "TRANSACTION_EXISTS" ? 1 : 0),
+    transactionsVerified: prev.transactionsVerified + (isTransaction ? 1 : 0),
     contractsDeployed:
-      prev.contractsDeployed +
-      (type !== "TRANSACTION_EXISTS" && type !== "WALLET_CONNECTED" ? 1 : 0),
+      prev.contractsDeployed + (!isTransaction && type !== "WALLET_CONNECTED" ? 1 : 0),
     quests: {
       ...prev.quests,
       [quest.slug]: {

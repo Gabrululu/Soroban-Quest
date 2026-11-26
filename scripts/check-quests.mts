@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { getQuest } from "@/lib/quests/data";
-import { checkContractQuest } from "@/lib/server/quest-checks";
+import { checkContractQuest, checkMultisig } from "@/lib/server/quest-checks";
 
 // Runs each contract quest check against the scenarios built by scripts/testnet-e2e.sh.
 const s = JSON.parse(readFileSync(process.argv[2]!, "utf8"));
@@ -18,11 +18,25 @@ const cases: [string, string, boolean][] = [
   ["security-dungeon", s.vaultBad, false],
   ["final-boss", s.boss, true],
   ["final-boss", s.crowd, false],
+  ["the-council", s.councilTx, true],
+  ["the-council", s.soloTx, false],
+  ["the-archive", s.archive, true],
+  ["the-archive", s.archiveShort, false],
+  ["the-relay", s.beacon, true],
+  ["the-relay", s.beaconDirect, false],
+  ["the-upgrade", s.upgraded, true],
+  ["the-upgrade", s.notUpgraded, false],
+  // Needs a GitHub session and a real attested release: only the rejection is checked here.
+  ["verified-build", s.escrow, false],
 ];
 let bad = 0;
 for (const [slug, id, expected] of cases) {
   const t = Date.now();
-  const r = await checkContractQuest(getQuest(slug)!, id, s.player);
+  const quest = getQuest(slug)!;
+  const r =
+    quest.verification.type === "MULTISIG_TRANSACTION"
+      ? await checkMultisig(quest, id, s.player)
+      : await checkContractQuest(quest, id, s.player);
   const pass = r.ok === expected;
   if (!pass) bad++;
   console.log(

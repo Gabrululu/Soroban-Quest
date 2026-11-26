@@ -14,23 +14,26 @@ rm -rf "$CFG" # fresh identities every run, so supplies and balances start from 
 
 log "building reference contracts"
 (cd "$ROOT/contracts" && stellar contract build >/dev/null 2>>"$HERE/cli-errors.log")
-cp "$ROOT"/contracts/target/wasm32v1-none/release/{escrow,tickets,crowdfund}.wasm "$OUT/"
+cp "$ROOT"/contracts/target/wasm32v1-none/release/{escrow,tickets,crowdfund,beacon,relay,archive,upgradable}.wasm "$OUT/"
 cp "$ROOT/contracts/target/wasm32v1-none/release/vault.wasm" "$OUT/vault_vulnerable.wasm"
 (cd "$ROOT/contracts" && stellar contract build --package vault --features fixed >/dev/null 2>>"$HERE/cli-errors.log")
 cp "$ROOT/contracts/target/wasm32v1-none/release/vault.wasm" "$OUT/vault_fixed.wasm"
+(cd "$ROOT/contracts" && stellar contract build --package upgradable --features v2 >/dev/null 2>>"$HERE/cli-errors.log")
+cp "$ROOT/contracts/target/wasm32v1-none/release/upgradable.wasm" "$OUT/upgradable_v2.wasm"
 NET=(--network testnet --config-dir "$CFG")
 S() { stellar "$@" "${NET[@]}" 2>>"$HERE/cli-errors.log"; }
 
-for k in player friend1 friend2 friend3; do
+for k in player friend1 friend2 friend3 council; do
   stellar keys generate "$k" --fund "${NET[@]}" >/dev/null 2>&1 || stellar keys fund "$k" "${NET[@]}" >/dev/null 2>&1 || true
 done
 P=$(stellar keys address player --config-dir "$CFG")
 F1=$(stellar keys address friend1 --config-dir "$CFG")
 F2=$(stellar keys address friend2 --config-dir "$CFG")
 F3=$(stellar keys address friend3 --config-dir "$CFG")
+C=$(stellar keys address council --config-dir "$CFG")
 XLM=$(S contract id asset --asset native)
-deploy() { stellar contract deploy "${NET[@]}" --wasm "$OUT/$1.wasm" --source player -- "${@:2}" 2>>"$HERE/cli-errors.log" | tail -1; }
-call() { local id=$1 who=$2; shift 2; stellar contract invoke "${NET[@]}" --id "$id" --source "$who" -- "$@" >/dev/null 2>>"$HERE/cli-errors.log"; }
+deploy() { stellar contract deploy "${NET[@]}" --wasm "$OUT/$1.wasm" --source-account player -- "${@:2}" 2>>"$HERE/cli-errors.log" | tail -1; }
+call() { local id=$1 who=$2; shift 2; stellar contract invoke "${NET[@]}" --id "$id" --source-account "$who" -- "$@" >/dev/null 2>>"$HERE/cli-errors.log"; }
 
 log "escrow"
 ESCROW=$(deploy escrow --client "$P" --worker "$F1" --token "$XLM" --amount 10000000)
@@ -63,16 +66,48 @@ VAULT_OK=$(deploy vault_fixed)
 call "$VAULT_BAD" player deposit --from "$P" --amount 10
 call "$VAULT_OK" player deposit --from "$P" --amount 10
 
+log "council (multisig treasury co-signed by player and friend1)"
+S tx new set-options --source-account council --signer "$P" --signer-weight 1 >/dev/null
+S tx new set-options --source-account council --signer "$F1" --signer-weight 1 >/dev/null
+S tx new set-options --source-account council --master-weight 0 --low-threshold 2 --med-threshold 2 --high-threshold 2 >/dev/null
+# --build-only skips signing, so the hash is the one of the transaction we sign and send.
+UNSIGNED=$(S tx new payment --source-account council --destination "$P" --amount 10000000 --build-only)
+COUNCIL_TX=$(echo "$UNSIGNED" | stellar tx hash "${NET[@]}" 2>>"$HERE/cli-errors.log")
+echo "$UNSIGNED" | S tx sign --sign-with-key player | S tx sign --sign-with-key friend1 | S tx send >/dev/null
+# Negative: a plain payment from the player's own account.
+SOLO_TX=$(S tx new payment --source-account player --destination "$F1" --amount 10000000 --build-only)
+SOLO_HASH=$(echo "$SOLO_TX" | stellar tx hash "${NET[@]}" 2>>"$HERE/cli-errors.log")
+echo "$SOLO_TX" | S tx sign --sign-with-key player | S tx send >/dev/null
+
+log "archive (TTL)"
+ARCHIVE=$(deploy archive)
+ARCHIVE_SHORT=$(deploy archive)
+call "$ARCHIVE" player store --key mapa --value Lumina
+
+log "relay -> beacon (cross-contract)"
+BEACON=$(deploy beacon)
+BEACON_DIRECT=$(deploy beacon)
+RELAY=$(deploy relay)
+call "$RELAY" player relay --beacon "$BEACON"
+call "$BEACON_DIRECT" player ping --from "$P"
+
+log "upgrade v1 -> v2"
+UPG=$(deploy upgradable --admin "$P")
+UPG_V1=$(deploy upgradable --admin "$P")
+call "$UPG" player increment
+V2_HASH=$(S contract upload --wasm "$OUT/upgradable_v2.wasm" --source-account player | tail -1)
+call "$UPG" player upgrade --new_wasm_hash "$V2_HASH"
+
 log "asset ATLAS (supply 1000, two holders)"
-S tx new change-trust --source friend1 --line "ATLAS:$P" >/dev/null
-S tx new change-trust --source friend2 --line "ATLAS:$P" >/dev/null
-S tx new payment --source player --destination "$F1" --asset "ATLAS:$P" --amount 10000000000 >/dev/null
-S tx new payment --source friend1 --destination "$F2" --asset "ATLAS:$P" --amount 2500000000 >/dev/null
-S contract asset deploy --asset "ATLAS:$P" --source player >/dev/null || true
+S tx new change-trust --source-account friend1 --line "ATLAS:$P" >/dev/null
+S tx new change-trust --source-account friend2 --line "ATLAS:$P" >/dev/null
+S tx new payment --source-account player --destination "$F1" --asset "ATLAS:$P" --amount 10000000000 >/dev/null
+S tx new payment --source-account friend1 --destination "$F2" --asset "ATLAS:$P" --amount 2500000000 >/dev/null
+S contract asset deploy --asset "ATLAS:$P" --source-account player >/dev/null || true
 ATLAS=$(S contract id asset --asset "ATLAS:$P")
 
 cat > "$HERE/scenarios.json" <<JSON
-{"player":"$P","friend1":"$F1","escrow":"$ESCROW","escrowNoFlow":"$ESCROW_NOFLOW","tickets":"$TICKETS","ticketsSelf":"$TICKETS_SELF","crowd":"$CROWD","boss":"$BOSS","vaultBad":"$VAULT_BAD","vaultOk":"$VAULT_OK","atlas":"$ATLAS"}
+{"player":"$P","friend1":"$F1","escrow":"$ESCROW","escrowNoFlow":"$ESCROW_NOFLOW","tickets":"$TICKETS","ticketsSelf":"$TICKETS_SELF","crowd":"$CROWD","boss":"$BOSS","vaultBad":"$VAULT_BAD","vaultOk":"$VAULT_OK","atlas":"$ATLAS","councilTx":"$COUNCIL_TX","soloTx":"$SOLO_HASH","archive":"$ARCHIVE","archiveShort":"$ARCHIVE_SHORT","beacon":"$BEACON","beaconDirect":"$BEACON_DIRECT","upgraded":"$UPG","notUpgraded":"$UPG_V1"}
 JSON
 
 log "running server checks"

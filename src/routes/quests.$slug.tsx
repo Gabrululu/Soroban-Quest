@@ -9,6 +9,7 @@ import { HintPanel } from "@/components/game/HintPanel";
 import { QuestComplete } from "@/components/game/QuestComplete";
 import { RepoProof } from "@/components/game/RepoProof";
 import { getQuest } from "@/lib/quests/data";
+import { useGithub } from "@/lib/game/github";
 import { useProgress, type CompletionSummary } from "@/lib/game/progress";
 import { verifyQuest } from "@/lib/stellar.functions";
 import type { VerifyResult } from "@/lib/stellar.functions";
@@ -57,6 +58,11 @@ function QuestPage() {
     setAddress,
   } = useProgress();
   const status = statusOf(quest.slug);
+  const { me, signInUrl } = useGithub();
+  const needsGithub =
+    quest.verification.type === "BUILD_ATTESTED" &&
+    !!me?.enabled &&
+    (!me.user || !state.address || !me.wallets.includes(state.address));
 
   const verify = useServerFn(verifyQuest);
 
@@ -233,6 +239,20 @@ function QuestPage() {
                 />
               ) : (
                 <>
+                  {needsGithub && (
+                    <p className="mt-4 border-l-4 border-primary bg-primary/10 p-3 text-xs">
+                      Esta misión compara tu WASM con las atestaciones de tus repositorios.{" "}
+                      {me?.user ? (
+                        <Link to="/dashboard" className="font-semibold underline">
+                          Vincula esta billetera a @{me.user.login} en el Panel.
+                        </Link>
+                      ) : (
+                        <a href={signInUrl()} className="font-semibold underline">
+                          Inicia sesión con GitHub.
+                        </a>
+                      )}
+                    </p>
+                  )}
                   <label className="label-xs mt-4 block text-muted-foreground" htmlFor="proof">
                     {quest.verification.inputLabel}
                   </label>
