@@ -248,6 +248,7 @@ impl HelloContract {
       },
     ],
     verification: {
+      github: { bonusXp: 25, minCommits: 1 },
       type: "CONTRACT_EXISTS",
       inputLabel: "ID del contrato",
       placeholder: "CXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
@@ -377,6 +378,7 @@ pub fn __constructor(env: Env, client: Address, worker: Address, token: Address,
       },
     ],
     verification: {
+      github: { bonusXp: 50, minCommits: 3 },
       type: "CONTRACT_CALL",
       inputLabel: "ID del contrato de custodia",
       placeholder: "CXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
@@ -453,6 +455,7 @@ TicketBought { buyer: buyer.clone(), id }.publish(&env);`,
       },
     ],
     verification: {
+      github: { bonusXp: 75, minCommits: 3 },
       type: "EVENT_EMITTED",
       inputLabel: "ID del contrato de entradas",
       placeholder: "CXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
@@ -693,6 +696,7 @@ pub struct Contributed {
       },
     ],
     verification: {
+      github: { bonusXp: 75, minCommits: 3 },
       type: "EVENT_EMITTED",
       inputLabel: "ID del contrato de financiamiento colectivo",
       placeholder: "CXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
@@ -837,6 +841,7 @@ fn attacker_cannot_withdraw_victim_funds() {
       },
     ],
     verification: {
+      github: { bonusXp: 100, minCommits: 3 },
       type: "TESTS_PASSED",
       inputLabel: "ID de tu bóveda corregida",
       placeholder: "CXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
@@ -883,6 +888,7 @@ fn attacker_cannot_withdraw_victim_funds() {
     ],
     hints: [],
     verification: {
+      github: { bonusXp: 150, minCommits: 5 },
       type: "CUSTOM",
       inputLabel: "ID del contrato de tu dApp",
       placeholder: "CXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",

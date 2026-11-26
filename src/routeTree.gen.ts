@@ -16,6 +16,9 @@ import { Route as LeaderboardRouteImport } from './routes/leaderboard'
 import { Route as MapRouteImport } from './routes/map'
 import { Route as SkillsRouteImport } from './routes/skills'
 import { Route as QuestsSlugRouteImport } from './routes/quests.$slug'
+import { Route as ULoginRouteImport } from './routes/u/$login'
+import { Route as AuthGithubIndexRouteImport } from './routes/auth/github/index'
+import { Route as AuthGithubCallbackRouteImport } from './routes/auth/github/callback'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -52,6 +55,21 @@ const QuestsSlugRoute = QuestsSlugRouteImport.update({
   path: '/quests/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ULoginRoute = ULoginRouteImport.update({
+  id: '/u/$login',
+  path: '/u/$login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthGithubIndexRoute = AuthGithubIndexRouteImport.update({
+  id: '/auth/github/',
+  path: '/auth/github/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthGithubCallbackRoute = AuthGithubCallbackRouteImport.update({
+  id: '/auth/github/callback',
+  path: '/auth/github/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -61,6 +79,9 @@ export interface FileRoutesByFullPath {
   '/map': typeof MapRoute
   '/skills': typeof SkillsRoute
   '/quests/$slug': typeof QuestsSlugRoute
+  '/u/$login': typeof ULoginRoute
+  '/auth/github/callback': typeof AuthGithubCallbackRoute
+  '/auth/github/': typeof AuthGithubIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -70,6 +91,9 @@ export interface FileRoutesByTo {
   '/map': typeof MapRoute
   '/skills': typeof SkillsRoute
   '/quests/$slug': typeof QuestsSlugRoute
+  '/u/$login': typeof ULoginRoute
+  '/auth/github/callback': typeof AuthGithubCallbackRoute
+  '/auth/github': typeof AuthGithubIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -80,6 +104,9 @@ export interface FileRoutesById {
   '/map': typeof MapRoute
   '/skills': typeof SkillsRoute
   '/quests/$slug': typeof QuestsSlugRoute
+  '/u/$login': typeof ULoginRoute
+  '/auth/github/callback': typeof AuthGithubCallbackRoute
+  '/auth/github/': typeof AuthGithubIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -91,6 +118,9 @@ export interface FileRouteTypes {
     | '/map'
     | '/skills'
     | '/quests/$slug'
+    | '/u/$login'
+    | '/auth/github/callback'
+    | '/auth/github/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -100,6 +130,9 @@ export interface FileRouteTypes {
     | '/map'
     | '/skills'
     | '/quests/$slug'
+    | '/u/$login'
+    | '/auth/github/callback'
+    | '/auth/github'
   id:
     | '__root__'
     | '/'
@@ -109,6 +142,9 @@ export interface FileRouteTypes {
     | '/map'
     | '/skills'
     | '/quests/$slug'
+    | '/u/$login'
+    | '/auth/github/callback'
+    | '/auth/github/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -119,6 +155,9 @@ export interface RootRouteChildren {
   MapRoute: typeof MapRoute
   SkillsRoute: typeof SkillsRoute
   QuestsSlugRoute: typeof QuestsSlugRoute
+  ULoginRoute: typeof ULoginRoute
+  AuthGithubCallbackRoute: typeof AuthGithubCallbackRoute
+  AuthGithubIndexRoute: typeof AuthGithubIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -172,6 +211,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof QuestsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/u/$login': {
+      id: '/u/$login'
+      path: '/u/$login'
+      fullPath: '/u/$login'
+      preLoaderRoute: typeof ULoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/github/': {
+      id: '/auth/github/'
+      path: '/auth/github'
+      fullPath: '/auth/github/'
+      preLoaderRoute: typeof AuthGithubIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/github/callback': {
+      id: '/auth/github/callback'
+      path: '/auth/github/callback'
+      fullPath: '/auth/github/callback'
+      preLoaderRoute: typeof AuthGithubCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -183,6 +243,9 @@ const rootRouteChildren: RootRouteChildren = {
   MapRoute: MapRoute,
   SkillsRoute: SkillsRoute,
   QuestsSlugRoute: QuestsSlugRoute,
+  ULoginRoute: ULoginRoute,
+  AuthGithubCallbackRoute: AuthGithubCallbackRoute,
+  AuthGithubIndexRoute: AuthGithubIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

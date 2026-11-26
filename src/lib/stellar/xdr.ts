@@ -197,3 +197,24 @@ export function decodeScVal(base64: string): unknown {
     return undefined;
   }
 }
+
+/**
+ * WASM hash (hex) from a contract instance LedgerEntryData (base64, as returned by
+ * getLedgerEntries), or undefined for non-WASM executables (Stellar Asset Contracts).
+ */
+export function decodeContractWasmHash(base64: string): string | undefined {
+  try {
+    const r = new Reader(base64);
+    if (r.u32() !== 6 /* CONTRACT_DATA */) return undefined;
+    r.u32(); // ExtensionPoint
+    if (r.u32() !== SC_ADDRESS_CONTRACT) return undefined;
+    r.fixed(32);
+    if (r.u32() !== 20 /* SCV_LEDGER_KEY_CONTRACT_INSTANCE */) return undefined;
+    r.u32(); // durability
+    if (r.u32() !== 19 /* SCV_CONTRACT_INSTANCE */) return undefined;
+    if (r.u32() !== 0 /* CONTRACT_EXECUTABLE_WASM */) return undefined;
+    return Array.from(r.fixed(32), (b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return undefined;
+  }
+}

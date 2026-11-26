@@ -11,6 +11,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { ProgressProvider } from "@/lib/game/progress";
+import { GithubProvider } from "@/lib/game/github";
 import { Toaster } from "@/components/ui/sonner";
 import { initClientMonitoring, reportClientError } from "@/lib/monitoring";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, absoluteUrl } from "@/lib/site";
@@ -140,9 +141,11 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <ProgressProvider>
-        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-        <Outlet />
-        <Toaster position="top-center" />
+        <GithubProvider>
+          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+          <Outlet />
+          <Toaster position="top-center" />
+        </GithubProvider>
       </ProgressProvider>
     </QueryClientProvider>
   );

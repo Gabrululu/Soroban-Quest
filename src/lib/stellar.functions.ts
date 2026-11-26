@@ -1,13 +1,21 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { allowVerification, claimOnce, envVar } from "@/lib/server/runtime";
+import { allowVerification, claimOnce } from "@/lib/server/runtime";
+import { hasValidWalletSession, hmac, randomHex, walletSessionToken } from "@/lib/server/secret";
+import { currentGithubId } from "@/lib/server/github-session";
+import { identityStore } from "@/lib/server/identity-store";
 import { verifyMessageSignature } from "@/lib/stellar/signature";
 import { isValidStrKey } from "@/lib/stellar/strkey";
 import { getQuest } from "@/lib/quests/data";
 import type { Quest } from "@/lib/quests/types";
 import { HORIZON, NetworkUnavailable } from "@/lib/server/chain";
 import { checkContractQuest, checkPayment } from "@/lib/server/quest-checks";
-import { progressStore, type LeaderboardEntry } from "@/lib/server/progress-store";
+import { progressStore } from "@/lib/server/progress-store";
+import {
+  LEADERBOARD_SORTS,
+  type LeaderboardEntry,
+  type LeaderboardSort,
+} from "@/lib/game/leaderboard";
 
 export interface VerifyResult {
   ok: boolean;
@@ -34,37 +42,8 @@ const accountAddress = z
 const CHALLENGE_PREFIX = "soroban-quest:verify";
 const CHALLENGE_TTL_MS = 10 * 60_000;
 
-/** HMAC key for challenges and session tokens. Set SOROBAN_QUEST_SECRET in production. */
-function serverSecret(): string {
-  const secret = envVar("SOROBAN_QUEST_SECRET");
-  if (secret) return secret;
-  if (import.meta.env.PROD) {
-    throw new Error("Falta la variable de entorno SOROBAN_QUEST_SECRET.");
-  }
-  return "soroban-quest-dev-secret";
-}
-
-async function hmac(data: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(serverSecret()),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data)));
-  return btoa(String.fromCharCode(...mac))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
-
-/** Session token proving the holder signed a challenge with `address`'s key. */
-const sessionToken = (address: string) => hmac(`session:${address}`);
-
-async function hasValidSession(address: string, token: string): Promise<boolean> {
-  return (await sessionToken(address)) === token;
-}
+const sessionToken = walletSessionToken;
+const hasValidSession = hasValidWalletSession;
 
 const RATE_LIMITED_MESSAGE =
   "Demasiadas verificaciones seguidas desde tu conexión. Espera un minuto e inténtalo de nuevo.";
@@ -85,9 +64,7 @@ export const createChallenge = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ challenge: string }> => {
     if (!(await allowVerification())) throw new Error(RATE_LIMITED_MESSAGE);
     const issuedAt = new Date().toISOString();
-    const nonce = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) =>
-      b.toString(16).padStart(2, "0"),
-    ).join("");
+    const nonce = randomHex(12);
     const body = `${CHALLENGE_PREFIX}:${data.address}:${issuedAt}:${nonce}`;
     return { challenge: `${body}:${await hmac(body)}` };
   });
@@ -159,6 +136,9 @@ export const verifyAccount = createServerFn({ method: "POST" })
     }
     const store = progressStore();
     await store.record(data.address, "arrival", data.address, getQuest("arrival")?.rewards.xp ?? 0);
+    // Signed in with GitHub too: this signature is the proof of ownership the link needs.
+    const githubId = await currentGithubId();
+    if (githubId) await identityStore().linkWallet(data.address, githubId);
     return {
       ok: true,
       message: "Firma válida: la cuenta es tuya y tiene fondos en la red de pruebas.",
@@ -260,13 +240,22 @@ export const getMyProgress = createServerFn({ method: "POST" })
 
 /** Leaderboard reads scan the whole table, so each isolate reuses a result for a short while. */
 const LEADERBOARD_TTL_MS = 30_000;
-let leaderboardCache: { at: number; rows: LeaderboardEntry[] } | undefined;
+const leaderboardCache = new Map<LeaderboardSort, { at: number; rows: LeaderboardEntry[] }>();
 
 export const getLeaderboard = createServerFn({ method: "GET" })
-  .validator((data: unknown) => z.object({ limit: z.number().int().min(1).max(50) }).parse(data))
+  .validator((data: unknown) =>
+    z
+      .object({
+        limit: z.number().int().min(1).max(50),
+        sort: z.enum(LEADERBOARD_SORTS).default("total"),
+      })
+      .parse(data),
+  )
   .handler(async ({ data }): Promise<LeaderboardEntry[]> => {
-    if (!leaderboardCache || Date.now() - leaderboardCache.at > LEADERBOARD_TTL_MS) {
-      leaderboardCache = { at: Date.now(), rows: await progressStore().leaderboard(50) };
+    let cached = leaderboardCache.get(data.sort);
+    if (!cached || Date.now() - cached.at > LEADERBOARD_TTL_MS) {
+      cached = { at: Date.now(), rows: await progressStore().leaderboard(50, data.sort) };
+      leaderboardCache.set(data.sort, cached);
     }
-    return leaderboardCache.rows.slice(0, data.limit);
+    return cached.rows.slice(0, data.limit);
   });

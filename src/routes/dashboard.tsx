@@ -3,6 +3,8 @@ import { AppShell } from "@/components/game/AppShell";
 import { XpBar } from "@/components/game/XpBar";
 import { useProgress } from "@/lib/game/progress";
 import { getLeaderboard } from "@/lib/stellar.functions";
+import { GithubAccount } from "@/components/game/GithubAccount";
+import { PlayerName, useIsMe } from "@/components/game/PlayerName";
 import { INVENTORY_CATALOG } from "@/lib/game/inventory";
 import { SKILL_BRANCHES } from "@/lib/game/skill-tree";
 
@@ -21,13 +23,14 @@ export const Route = createFileRoute("/dashboard")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  loader: () => getLeaderboard({ data: { limit: 5 } }),
+  loader: () => getLeaderboard({ data: { limit: 5, sort: "total" } }),
   component: Dashboard,
 });
 
 function Dashboard() {
   const { state, level, currentQuest, completedCount } = useProgress();
   const leaders = Route.useLoaderData();
+  const isMe = useIsMe();
   const ownedIds = new Set(state.items.map((i) => i.id));
   return (
     <AppShell>
@@ -67,6 +70,7 @@ function Dashboard() {
               ))}
             </dl>
           </header>
+          <GithubAccount />
           <div className="grid gap-8 border-t border-foreground pt-7 sm:grid-cols-2">
             <section>
               <div className="mb-5 flex items-baseline justify-between border-b border-border pb-2">
@@ -101,21 +105,16 @@ function Dashboard() {
                 <ol className="space-y-2">
                   {leaders.map((row, i) => (
                     <li
-                      key={row.address}
+                      key={row.id}
                       className="flex items-baseline justify-between gap-2 border-b border-border/60 pb-2 text-sm"
                     >
                       <span className="truncate">
                         <span className="mr-3 font-display text-xl text-xp">
                           {String(i + 1).padStart(2, "0")}
                         </span>
-                        <span className="font-mono" title={row.address}>
-                          {row.address.slice(0, 4)}…{row.address.slice(-4)}
-                        </span>
-                        {row.address === state.address && (
-                          <span className="ml-2 text-xs text-xp">(tú)</span>
-                        )}
+                        <PlayerName row={row} isMe={isMe(row)} />
                       </span>
-                      <span className="font-semibold">{row.xp.toLocaleString()}</span>
+                      <span className="font-semibold">{row.total.toLocaleString()}</span>
                     </li>
                   ))}
                 </ol>

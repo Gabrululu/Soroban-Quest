@@ -4,7 +4,12 @@ import {
   deriveContractId,
   encodeStrKey,
 } from "@/lib/stellar/strkey";
-import { decodeScVal, invokeContractEnvelope, type ScArg } from "@/lib/stellar/xdr";
+import {
+  decodeContractWasmHash,
+  decodeScVal,
+  invokeContractEnvelope,
+  type ScArg,
+} from "@/lib/stellar/xdr";
 
 export const HORIZON = "https://horizon-testnet.stellar.org";
 export const SOROBAN_RPC = "https://soroban-testnet.stellar.org";
@@ -55,6 +60,15 @@ export async function contractExists(contractId: string): Promise<boolean> {
     keys: [contractInstanceKey(contractId)],
   });
   return (result.entries?.length ?? 0) > 0;
+}
+
+/** sha256 (hex) of the WASM the contract runs, or null if it doesn't exist or isn't WASM. */
+export async function contractWasmHash(contractId: string): Promise<string | null> {
+  const result = await rpcCall<{ entries?: { xdr: string }[] }>("getLedgerEntries", {
+    keys: [contractInstanceKey(contractId)],
+  });
+  const entry = result.entries?.[0]?.xdr;
+  return (entry && decodeContractWasmHash(entry)) ?? null;
 }
 
 interface HorizonOperation {

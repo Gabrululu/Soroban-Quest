@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { useGithub } from "@/lib/game/github";
 import { useProgress } from "@/lib/game/progress";
+import { GithubAvatar } from "./PlayerName";
 import { XpBar } from "./XpBar";
 
 const NAV = [
@@ -13,6 +15,7 @@ const NAV = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { level, state } = useProgress();
+  const { me } = useGithub();
   return (
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-40 border-b border-foreground bg-background/95 backdrop-blur-md">
@@ -46,9 +49,20 @@ export function AppShell({ children }: { children: ReactNode }) {
               </div>
               <XpBar percent={level.percent} />
             </div>
-            <div className="flex size-9 items-center justify-center bg-secondary font-display text-sm text-background">
-              {state.username.slice(0, 2).toUpperCase()}
-            </div>
+            {me?.user ? (
+              <Link
+                to="/u/$login"
+                params={{ login: me.user.login }}
+                title={`@${me.user.login}`}
+                aria-label={`Perfil de @${me.user.login}`}
+              >
+                <GithubAvatar src={me.user.avatarUrl} login={me.user.login} size={36} />
+              </Link>
+            ) : (
+              <div className="flex size-9 items-center justify-center bg-secondary font-display text-sm text-background">
+                {state.username.slice(0, 2).toUpperCase()}
+              </div>
+            )}
           </div>
         </div>
         <nav className="flex overflow-x-auto border-t border-border px-3 py-2 md:hidden">

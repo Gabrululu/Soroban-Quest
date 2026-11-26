@@ -40,6 +40,16 @@ export interface AssetRequirement {
   minHolders: number;
 }
 
+/**
+ * Optional "publish your code" bonus for contract quests: after completing the quest, the player
+ * submits a GitHub repo they own, with at least `minCommits` commits of theirs, whose latest
+ * releases include the exact .wasm (sha256) of the contract they deployed for the quest.
+ */
+export interface GithubRequirement {
+  bonusXp: number;
+  minCommits: number;
+}
+
 export type QuestStatus = "LOCKED" | "AVAILABLE" | "IN_PROGRESS" | "COMPLETED";
 
 export type HintLevel = "Concepto" | "Orientación" | "Pseudocódigo" | "Código";
@@ -94,6 +104,8 @@ export interface Quest {
     events?: EventRequirement[];
     /** ASSET_ISSUED. */
     asset?: AssetRequirement;
+    /** Contract quests (WASM contracts only): bonus for the published source. */
+    github?: GithubRequirement;
   };
   rewards: Reward;
   nextQuest?: string;

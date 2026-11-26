@@ -28,5 +28,8 @@
   // Public build-time values live in .env (VITE_*). Secrets are set with:
   //   pnpm exec wrangler secret put SOROBAN_QUEST_SECRET
   //   pnpm exec wrangler secret put SENTRY_DSN
+  //   pnpm exec wrangler secret put GITHUB_CLIENT_ID
+  //   pnpm exec wrangler secret put GITHUB_CLIENT_SECRET
+  //   pnpm exec wrangler secret put GITHUB_TOKEN
   "vars": {},
 }

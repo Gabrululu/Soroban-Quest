@@ -19,6 +19,9 @@ interface RateLimiter {
 interface CloudflareEnv {
   SOROBAN_QUEST_SECRET?: string;
   SENTRY_DSN?: string;
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+  GITHUB_TOKEN?: string;
   QUEST_DB?: D1Database;
   VERIFY_LIMITER?: RateLimiter;
 }
@@ -38,7 +41,14 @@ export function questDatabase(): D1Database | undefined {
 }
 
 /** Secrets and vars: Worker bindings in production, process.env in local dev. */
-export function envVar(name: "SOROBAN_QUEST_SECRET" | "SENTRY_DSN"): string | undefined {
+export function envVar(
+  name:
+    | "SOROBAN_QUEST_SECRET"
+    | "SENTRY_DSN"
+    | "GITHUB_CLIENT_ID"
+    | "GITHUB_CLIENT_SECRET"
+    | "GITHUB_TOKEN",
+): string | undefined {
   return cloudflareEnv()[name] ?? process.env[name];
 }
 

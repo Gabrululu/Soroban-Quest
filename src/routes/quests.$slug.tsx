@@ -7,6 +7,7 @@ import { AppShell } from "@/components/game/AppShell";
 import { AccountVerification } from "@/components/game/AccountVerification";
 import { HintPanel } from "@/components/game/HintPanel";
 import { QuestComplete } from "@/components/game/QuestComplete";
+import { RepoProof } from "@/components/game/RepoProof";
 import { getQuest } from "@/lib/quests/data";
 import { useProgress, type CompletionSummary } from "@/lib/game/progress";
 import { verifyQuest } from "@/lib/stellar.functions";
@@ -274,6 +275,8 @@ function QuestPage() {
                 </div>
               )}
             </section>
+
+            {completed && <RepoProof quest={quest} />}
 
             <section className="border-t border-foreground pt-5">
               <h2 className="font-display text-2xl">RECOMPENSAS</h2>
