@@ -111,6 +111,8 @@ interface HorizonOperation {
   transaction_hash: string;
   created_at: string;
   asset_balance_changes?: { type: string; from?: string; to?: string; amount: string }[] | null;
+  /** invoke_host_function arguments; for InvokeContract, [contract, function, ...args]. */
+  parameters?: { value: string; type: string }[] | null;
 }
 
 /**
@@ -238,6 +240,36 @@ export async function originalWasmHash(
   if (!deployment?.hash) return null;
   const tx = await horizonTransaction(deployment.hash);
   return (tx && createContractWasmHash(tx.envelope_xdr)) ?? null;
+}
+
+/**
+ * Hash of a transaction sent by `address` that called a token's `transfer(from = account, …)`
+ * directly while tokens left `account` (a contract). `account` was not the invoker, so the host
+ * had to ask its `__check_auth`: a smart account authorized the payment with its own signature.
+ */
+export async function authorizedByCheckAuth(
+  address: string,
+  account: string,
+): Promise<string | null> {
+  let found: string | null = null;
+  const arg = (op: HorizonOperation, i: number) => {
+    const value = op.parameters?.[i]?.value;
+    return value ? decodeScVal(value) : undefined;
+  };
+  await scanOperations(address, (op) => {
+    if (op.type !== "invoke_host_function" || !op.function?.includes("InvokeContract")) {
+      return false;
+    }
+    const [invoked, fn, from] = [arg(op, 0), arg(op, 1), arg(op, 2)];
+    const spent = (op.asset_balance_changes ?? []).some(
+      (c) => c.type === "transfer" && c.from === account,
+    );
+    if (invoked !== account && fn === "transfer" && from === account && spent) {
+      found = op.transaction_hash;
+    }
+    return found !== null;
+  });
+  return found;
 }
 
 /** Token movements into / out of `contractId` in operations the player sent (deposit, release…). */

@@ -92,6 +92,13 @@ export const INVENTORY_CATALOG: (InventoryItem & { unlockedBy: string })[] = [
     unlockedBy: "the-upgrade",
   },
   {
+    id: "smart-account",
+    name: "Cuenta inteligente",
+    icon: "🫆",
+    description: "Una cuenta que decide qué firma acepta: una passkey en vez de una frase secreta.",
+    unlockedBy: "passkey-account",
+  },
+  {
     id: "token-interface",
     name: "Interfaz de tokens",
     icon: "🪙",
@@ -118,6 +125,13 @@ export const INVENTORY_CATALOG: (InventoryItem & { unlockedBy: string })[] = [
     icon: "⚒",
     description: "Un activo de Stellar con interfaz de tokens para Soroban.",
     unlockedBy: "asset-forge",
+  },
+  {
+    id: "sep41-token",
+    name: "Token SEP-41",
+    icon: "🪙",
+    description: "Tu propia moneda con la interfaz estándar de Soroban.",
+    unlockedBy: "your-own-coin",
   },
   {
     id: "time-lock",

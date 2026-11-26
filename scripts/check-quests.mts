@@ -1,10 +1,16 @@
 import { readFileSync } from "node:fs";
 import { getQuest } from "@/lib/quests/data";
-import { checkContractQuest, checkMultisig } from "@/lib/server/quest-checks";
+import { checkContractQuest, checkMultisig, type CheckContext } from "@/lib/server/quest-checks";
 
 // Runs each contract quest check against the scenarios built by scripts/testnet-e2e.sh.
 const s = JSON.parse(readFileSync(process.argv[2]!, "utf8"));
-const cases: [string, string, boolean][] = [
+// The attested release belongs to the reflector-network organization: act as that account.
+const org = (await (await fetch("https://api.github.com/orgs/reflector-network")).json()) as {
+  id: number;
+};
+const attestedOwner: CheckContext = { github: { id: org.id, login: "reflector-network" } };
+
+const cases: [string, string, boolean, CheckContext?][] = [
   ["first-contract", s.escrow, true],
   ["the-freelancer", s.escrow, true],
   ["the-freelancer", s.escrowNoFlow, false],
@@ -26,17 +32,23 @@ const cases: [string, string, boolean][] = [
   ["the-relay", s.beaconDirect, false],
   ["the-upgrade", s.upgraded, true],
   ["the-upgrade", s.notUpgraded, false],
-  // Needs a GitHub session and a real attested release: only the rejection is checked here.
-  ["verified-build", s.escrow, false],
+  ["your-own-coin", s.coin, true],
+  ["your-own-coin", s.coinUnused, false],
+  ["your-own-coin", s.atlas, false], // a Stellar Asset Contract is not the player's own token
+  ["passkey-account", s.smart, true],
+  ["passkey-account", s.smartIdle, false],
+  ["verified-build", s.attested, true, attestedOwner],
+  ["verified-build", s.escrow, false, attestedOwner], // built locally: no attestation
+  ["verified-build", s.attested, false], // no GitHub session
 ];
 let bad = 0;
-for (const [slug, id, expected] of cases) {
+for (const [slug, id, expected, context] of cases) {
   const t = Date.now();
   const quest = getQuest(slug)!;
   const r =
     quest.verification.type === "MULTISIG_TRANSACTION"
       ? await checkMultisig(quest, id, s.player)
-      : await checkContractQuest(quest, id, s.player);
+      : await checkContractQuest(quest, id, s.player, context);
   const pass = r.ok === expected;
   if (!pass) bad++;
   console.log(

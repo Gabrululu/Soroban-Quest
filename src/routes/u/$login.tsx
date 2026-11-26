@@ -1,6 +1,7 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { AppShell } from "@/components/game/AppShell";
 import { GithubAvatar } from "@/components/game/PlayerName";
+import { BADGES } from "@/lib/game/badges";
 import { levelProgress } from "@/lib/game/levels";
 import { getProfile } from "@/lib/github.functions";
 import { QUESTS, getQuest } from "@/lib/quests/data";
@@ -36,6 +37,15 @@ function ProfilePage() {
   const repoXp = p.repos.reduce((s, r) => s + r.xp, 0);
   const builderXp = repoXp + (p.activity?.bonusXp ?? 0);
   const level = levelProgress(questXp);
+  const badgeInput = {
+    completed: done,
+    repos: p.repos.length,
+    prsMerged: p.activity?.prsMerged ?? 0,
+    streak: p.activity?.streak ?? 0,
+    activeDays: p.activity?.activeDays ?? 0,
+  };
+  const badges = BADGES.map((b) => ({ ...b, has: b.earned(badgeInput) }));
+  const earned = badges.filter((b) => b.has).length;
 
   return (
     <AppShell>
@@ -74,6 +84,37 @@ function ProfilePage() {
             </div>
           ))}
         </dl>
+
+        <section className="mt-8" aria-labelledby="badges">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="badges" className="label-xs text-muted-foreground">
+              Insignias
+            </h2>
+            <span className="label-xs text-muted-foreground">
+              {earned} de {badges.length}
+            </span>
+          </div>
+          <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {badges.map((b) => (
+              <li
+                key={b.id}
+                title={b.description}
+                className={`flex items-start gap-3 border p-3 ${
+                  b.has ? "border-primary bg-primary/10" : "border-border text-locked opacity-60"
+                }`}
+              >
+                <span className="text-2xl" aria-hidden>
+                  {b.has ? b.icon : "◇"}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold">{b.name}</span>
+                  <span className="block text-xs text-muted-foreground">{b.description}</span>
+                  <span className="sr-only">{b.has ? "Obtenida" : "Pendiente"}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       </header>
 
       <div className="mt-12 grid gap-10 lg:grid-cols-2">

@@ -2,6 +2,7 @@ import type { Quest } from "@/lib/quests/types";
 import type { VerifyResult } from "@/lib/stellar.functions";
 import { verifyTransactionSignature } from "@/lib/stellar/signature";
 import {
+  authorizedByCheckAuth,
   contractEvents,
   contractExists,
   contractInstanceTtl,
@@ -130,6 +131,10 @@ export async function checkContractQuest(
       return checkUpgrade(quest, contractId, address, deployed);
     case "BUILD_ATTESTED":
       return checkAttestation(contractId, context, deployed);
+    case "TOKEN_SEP41":
+      return checkToken(quest, contractId, address, deployment, deployed);
+    case "SMART_ACCOUNT":
+      return checkSmartAccount(contractId, address, deployed);
     default:
       return fail("Esta verificación todavía no está disponible.");
   }
@@ -308,6 +313,81 @@ async function checkAttestation(
     ok: true,
     message: `Build verificado: GitHub Actions compiló y atestó en ${repo} el WASM que desplegaste.`,
     details: { ...info, Repositorio: repo },
+  };
+}
+
+/**
+ * TOKEN_SEP41: a WASM contract (not a Stellar Asset Contract) that answers the SEP-41 interface,
+ * then the quest's `events` rules (mint, transfer…).
+ */
+async function checkToken(
+  quest: Quest,
+  contractId: string,
+  address: string,
+  deployment: Deployment,
+  details: Record<string, string>,
+): Promise<VerifyResult> {
+  if (!(await contractWasmHash(contractId))) {
+    return fail(
+      "Ese contrato no es un WASM tuyo (¿es el contrato de un activo clásico?). Despliega tu propio token.",
+    );
+  }
+  const source = { source: address };
+  const [name, symbol, decimals, balance, allowance] = await Promise.all([
+    simulateCall(contractId, "name", [], source),
+    simulateCall(contractId, "symbol", [], source),
+    simulateCall(contractId, "decimals", [], source),
+    simulateCall(contractId, "balance", [{ address }], source),
+    simulateCall(
+      contractId,
+      "allowance",
+      [{ address }, { address: randomAccountAddress() }],
+      source,
+    ),
+  ]);
+  const missing = [
+    [name, "name() -> String", (v: unknown) => typeof v === "string"],
+    [symbol, "symbol() -> String", (v: unknown) => typeof v === "string"],
+    [decimals, "decimals() -> u32", (v: unknown) => typeof v === "number"],
+    [balance, "balance(id) -> i128", (v: unknown) => typeof v === "bigint"],
+    [allowance, "allowance(from, spender) -> i128", (v: unknown) => typeof v === "bigint"],
+  ]
+    .filter(([r, , ok]) => {
+      const outcome = r as Awaited<ReturnType<typeof simulateCall>>;
+      return !outcome.ok || !(ok as (v: unknown) => boolean)(outcome.value);
+    })
+    .map(([, label]) => label as string);
+  if (missing.length) {
+    return fail(`Tu contrato no cumple la interfaz SEP-41: falta ${missing.join(", ")}.`);
+  }
+  const info = {
+    ...details,
+    Token: `${String(name.ok && name.value)} (${String(symbol.ok && symbol.value)})`,
+    Decimales: String(decimals.ok && decimals.value),
+  };
+  const events = await checkEvents(quest, contractId, address, deployment, info);
+  return events.ok
+    ? { ...events, message: "Token SEP-41 en circulación: emitido y transferido." }
+    : events;
+}
+
+/** SMART_ACCOUNT: the contract account authorized spending its tokens through `__check_auth`. */
+async function checkSmartAccount(
+  contractId: string,
+  address: string,
+  details: Record<string, string>,
+): Promise<VerifyResult> {
+  const tx = await authorizedByCheckAuth(address, contractId);
+  if (!tx) {
+    return fail(
+      "Todavía no vemos que tu cuenta inteligente haya autorizado un pago. Envía tokens a su dirección y luego, desde tu cuenta, invoca transfer del token con from = tu cuenta inteligente y su firma de passkey.",
+    );
+  }
+  return {
+    ok: true,
+    message:
+      "Tu cuenta inteligente autorizó un pago con su propia firma: el protocolo llamó a __check_auth.",
+    details: { ...details, Transacción: `${tx.slice(0, 10)}…` },
   };
 }
 

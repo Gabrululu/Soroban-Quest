@@ -14,7 +14,7 @@ rm -rf "$CFG" # fresh identities every run, so supplies and balances start from 
 
 log "building reference contracts"
 (cd "$ROOT/contracts" && stellar contract build >/dev/null 2>>"$HERE/cli-errors.log")
-cp "$ROOT"/contracts/target/wasm32v1-none/release/{escrow,tickets,crowdfund,beacon,relay,archive,upgradable}.wasm "$OUT/"
+cp "$ROOT"/contracts/target/wasm32v1-none/release/{escrow,tickets,crowdfund,beacon,relay,archive,upgradable,lumen_token,passkey_account}.wasm "$OUT/"
 cp "$ROOT/contracts/target/wasm32v1-none/release/vault.wasm" "$OUT/vault_vulnerable.wasm"
 (cd "$ROOT/contracts" && stellar contract build --package vault --features fixed >/dev/null 2>>"$HERE/cli-errors.log")
 cp "$ROOT/contracts/target/wasm32v1-none/release/vault.wasm" "$OUT/vault_fixed.wasm"
@@ -98,6 +98,31 @@ call "$UPG" player increment
 V2_HASH=$(S contract upload --wasm "$OUT/upgradable_v2.wasm" --source-account player | tail -1)
 call "$UPG" player upgrade --new_wasm_hash "$V2_HASH"
 
+log "SEP-41 token (OpenZeppelin)"
+COIN=$(deploy lumen_token --owner "$P" --name Lumen --symbol LUM)
+COIN_UNUSED=$(deploy lumen_token --owner "$P" --name Lumen --symbol LUM)
+call "$COIN" player mint --to "$P" --amount 10000000000
+call "$COIN" player transfer --from "$P" --to "$F1" --amount 2500000000
+
+log "passkey smart account (__check_auth with a WebAuthn assertion)"
+TSX=(node_modules/.bin/tsx --tsconfig "$ROOT/tsconfig.json" "$ROOT/scripts/passkey-pay.mts")
+PASSKEY_PUB=$(cd "$ROOT" && "${TSX[@]}" keygen "$HERE/passkey.pem")
+SMART=$(deploy passkey_account --public_key "$PASSKEY_PUB")
+SMART_IDLE=$(deploy passkey_account --public_key "$PASSKEY_PUB")
+call "$XLM" player transfer --from "$P" --to "$SMART" --amount 50000000
+call "$XLM" player transfer --from "$P" --to "$SMART_IDLE" --amount 50000000
+(cd "$ROOT" && "${TSX[@]}" pay "$HERE/passkey.pem" "$SMART" "$XLM" "$P" 10000000 \
+  "$(stellar keys secret player --config-dir "$CFG")") >/dev/null 2>>"$HERE/cli-errors.log"
+
+log "verified build (a public attested release, pinned by tag and sha256)"
+# Reflector's release was built and attested by stellar-expert/soroban-build-workflow; deploying
+# it from the player's account exercises the whole BUILD_ATTESTED path without creating a repo.
+ATTESTED_URL="https://github.com/reflector-network/reflector-contract/releases/download/v7.1.0_reflector-pulse-contract_cli28.1.0/reflector-pulse-contract_v7.1.0.wasm"
+ATTESTED_SHA="25fc306065cbb9b05461db78ec259802cb916053ba5b3ab911b0a72dd1a81439"
+curl -sSfL "$ATTESTED_URL" -o "$OUT/attested.wasm"
+echo "$ATTESTED_SHA  $OUT/attested.wasm" | sha256sum -c --quiet
+ATTESTED=$(deploy attested)
+
 log "asset ATLAS (supply 1000, two holders)"
 S tx new change-trust --source-account friend1 --line "ATLAS:$P" >/dev/null
 S tx new change-trust --source-account friend2 --line "ATLAS:$P" >/dev/null
@@ -107,7 +132,7 @@ S contract asset deploy --asset "ATLAS:$P" --source-account player >/dev/null ||
 ATLAS=$(S contract id asset --asset "ATLAS:$P")
 
 cat > "$HERE/scenarios.json" <<JSON
-{"player":"$P","friend1":"$F1","escrow":"$ESCROW","escrowNoFlow":"$ESCROW_NOFLOW","tickets":"$TICKETS","ticketsSelf":"$TICKETS_SELF","crowd":"$CROWD","boss":"$BOSS","vaultBad":"$VAULT_BAD","vaultOk":"$VAULT_OK","atlas":"$ATLAS","councilTx":"$COUNCIL_TX","soloTx":"$SOLO_HASH","archive":"$ARCHIVE","archiveShort":"$ARCHIVE_SHORT","beacon":"$BEACON","beaconDirect":"$BEACON_DIRECT","upgraded":"$UPG","notUpgraded":"$UPG_V1"}
+{"player":"$P","friend1":"$F1","escrow":"$ESCROW","escrowNoFlow":"$ESCROW_NOFLOW","tickets":"$TICKETS","ticketsSelf":"$TICKETS_SELF","crowd":"$CROWD","boss":"$BOSS","vaultBad":"$VAULT_BAD","vaultOk":"$VAULT_OK","atlas":"$ATLAS","councilTx":"$COUNCIL_TX","soloTx":"$SOLO_HASH","archive":"$ARCHIVE","archiveShort":"$ARCHIVE_SHORT","beacon":"$BEACON","beaconDirect":"$BEACON_DIRECT","upgraded":"$UPG","notUpgraded":"$UPG_V1","coin":"$COIN","coinUnused":"$COIN_UNUSED","smart":"$SMART","smartIdle":"$SMART_IDLE","attested":"$ATTESTED"}
 JSON
 
 log "running server checks"

@@ -16,6 +16,10 @@ export type Difficulty = "Introducción" | "Fácil" | "Intermedia" | "Difícil" 
  * - STORAGE_TTL: the contract instance's TTL was extended (`ttl` rules).
  * - CONTRACT_UPGRADED: the contract now runs a different WASM than it was created with and still
  *   answers (`upgrade` rules).
+ * - TOKEN_SEP41: a WASM token with the SEP-41 interface (simulated) and the `events` rules
+ *   (e.g. a mint and a transfer).
+ * - SMART_ACCOUNT: tokens left the contract account in a call that did not go through it, so the
+ *   host had to ask its `__check_auth` (a smart account authorized with its own signature scheme).
  * - BUILD_ATTESTED: the deployed WASM has a GitHub build attestation in a repo of the player's
  *   GitHub account (requires GitHub sign-in and a linked wallet).
  */
@@ -31,7 +35,9 @@ export type VerificationType =
   | "MULTISIG_TRANSACTION"
   | "STORAGE_TTL"
   | "CONTRACT_UPGRADED"
-  | "BUILD_ATTESTED";
+  | "BUILD_ATTESTED"
+  | "TOKEN_SEP41"
+  | "SMART_ACCOUNT";
 
 export interface EventRequirement {
   /** Accepted event names (first topic, e.g. "ticket_bought"); omit to accept any event. */

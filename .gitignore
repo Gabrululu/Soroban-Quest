@@ -40,3 +40,6 @@ dist-ssr
 # Soroban reference contracts and testnet e2e identities
 contracts/target/
 .stellar-e2e/
+
+# npm lockfile: this project uses pnpm (pnpm-lock.yaml)
+package-lock.json

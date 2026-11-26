@@ -765,10 +765,123 @@ pub fn relay(env: Env, beacon: Address) -> u32 {
       achievement: { id: "hot-swap", name: "Cambio en caliente", icon: "🏅" },
       item: { id: "upgrade-key", name: "Llave de actualización", icon: "♻" },
     },
-    nextQuest: "mini-boss",
+    nextQuest: "passkey-account",
   },
   {
     id: 8,
+    slug: "passkey-account",
+    title: "La llave sin contraseña",
+    icon: "🫆",
+    region: "lumina",
+    description: "Crea una cuenta inteligente que se autoriza con una passkey (WebAuthn).",
+    story:
+      "En Lumina nadie debería perder sus fondos por perder una frase secreta. Construye una cuenta que se abra con la huella o el rostro, como cualquier inicio de sesión moderno.",
+    difficulty: "Difícil",
+    estimatedTime: "50 min",
+    xp: 750,
+    prerequisites: ["the-relay"],
+    objectives: [
+      { id: "contract", label: "Escribe un contrato de cuenta con __check_auth" },
+      { id: "key", label: "Regístrale la llave pública P-256 de una passkey" },
+      { id: "fund", label: "Envía tokens a la dirección de la cuenta inteligente" },
+      { id: "spend", label: "Haz que pague: transfer del token firmado con la passkey" },
+    ],
+    concepts: ["Cuentas inteligentes", "__check_auth", "Passkeys", "WebAuthn", "secp256r1"],
+    build: [
+      {
+        title: "Qué es una cuenta inteligente",
+        body: "Una dirección C… puede tener fondos y autorizar operaciones como una cuenta G…. Cuando su require_auth() se dispara sin que ella sea quien llama, el protocolo invoca su __check_auth: el contrato decide qué firma acepta. Aquí, una passkey.",
+      },
+      {
+        title: "Qué firma una passkey",
+        body: "El navegador (navigator.credentials.get) devuelve authenticatorData, clientDataJSON —que incluye el challenge— y una firma ECDSA P-256 sobre authenticatorData || sha256(clientDataJSON). El challenge debe ser el payload de la autorización en base64url.",
+      },
+      {
+        title: "__check_auth",
+        code: `#[contracttype]
+pub struct Signature {
+    pub authenticator_data: Bytes,
+    pub client_data_json: Bytes,
+    pub signature: BytesN<64>, // r || s, con s normalizado (low-S)
+}
+
+#[contractimpl]
+impl CustomAccountInterface for PasskeyAccount {
+    type Signature = Signature;
+    type Error = AccountError;
+
+    fn __check_auth(env: Env, signature_payload: Hash<32>, signature: Signature,
+                    _auth_contexts: Vec<Context>) -> Result<(), AccountError> {
+        // 1. clientDataJSON debe traer "challenge":"<base64url(signature_payload)>"
+        // 2. digest = sha256(authenticator_data || sha256(client_data_json))
+        let mut message = signature.authenticator_data.clone();
+        message.append(&env.crypto().sha256(&signature.client_data_json).into());
+        let digest = env.crypto().sha256(&message);
+        let public_key: BytesN<65> = env.storage().instance().get(&DataKey::PublicKey).unwrap();
+        env.crypto().secp256r1_verify(&public_key, &digest, &signature.signature);
+        Ok(())
+    }
+}`,
+      },
+      {
+        title: "Despliega con la llave de la passkey",
+        body: "La llave pública va sin comprimir: 0x04 || x || y (65 bytes, en hexadecimal). Luego envía XLM a la cuenta inteligente desde tu cuenta.",
+        command:
+          "stellar contract deploy --wasm target/wasm32v1-none/release/passkey_account.wasm --source-account builder --network testnet -- --public_key 04...\nstellar contract invoke --id $(stellar contract id asset --asset native --network testnet) --source-account builder --network testnet -- transfer --from $(stellar keys address builder) --to SMART_ACCOUNT_ID --amount 50000000",
+      },
+      {
+        title: "Que la cuenta pague",
+        body: "Desde tu cuenta builder, invoca transfer del token de XLM con from = la cuenta inteligente. Simula para obtener la entrada de autorización, firma su payload con la passkey, vuelve a simular y envía. Tu cuenta paga la comisión; la cuenta inteligente autoriza el gasto.",
+      },
+    ],
+    hints: [
+      {
+        level: "Concepto",
+        title: "Por qué no basta con que el contrato llame",
+        body: "Si la cuenta inteligente invocara al token ella misma, quedaría autorizada como invocadora directa y __check_auth no correría. Por eso la verificación exige que tu cuenta G… llame al token directamente con from = la cuenta inteligente.",
+      },
+      {
+        level: "Orientación",
+        title: "Herramientas",
+        body: "En el navegador, passkey-kit (npm) crea la passkey y firma entradas de autorización. Para producción, OpenZeppelin ofrece stellar-accounts con verificadores WebAuthn y políticas. Para probar sin navegador sirve una llave P-256 de software que firme igual que una passkey.",
+      },
+      {
+        level: "Pseudocódigo",
+        title: "Firmar la entrada",
+        body: "simular transfer -> tomar la entrada de auth de la cuenta inteligente -> fijar su vencimiento -> payload = sha256(HashIdPreimage SOROBAN_AUTHORIZATION) -> challenge = base64url(payload) -> firmar con la passkey -> poner Signature como credencial -> simular de nuevo -> enviar",
+      },
+      {
+        level: "Código",
+        title: "El payload con el SDK de JavaScript",
+        code: `const preimage = xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
+  new xdr.HashIdPreimageSorobanAuthorization({
+    networkId: hash(Buffer.from(Networks.TESTNET)),
+    nonce: creds.nonce,
+    signatureExpirationLedger: expiration,
+    invocation: entry.rootInvocation,
+  }),
+);
+const payload = hash(Buffer.from(preimage.toXDR())); // challenge de la passkey`,
+        body: "Soroban solo acepta firmas low-S: si s es mayor que n/2, usa n − s.",
+      },
+    ],
+    verification: {
+      github: { bonusXp: 100, minCommits: 3 },
+      type: "SMART_ACCOUNT",
+      inputLabel: "ID de tu cuenta inteligente",
+      placeholder: "CXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      helper:
+        "Comprobamos que tu cuenta desplegó la cuenta inteligente y que, desde tu cuenta, se invocó transfer de un token con from = la cuenta inteligente y salieron fondos de ella: el protocolo tuvo que pedir su __check_auth.",
+    },
+    rewards: {
+      xp: 750,
+      achievement: { id: "passwordless", name: "Sin contraseña", icon: "🏅" },
+      item: { id: "smart-account", name: "Cuenta inteligente", icon: "🫆" },
+    },
+    nextQuest: "mini-boss",
+  },
+  {
+    id: 9,
     slug: "mini-boss",
     title: "Minijefe — La puerta de entradas",
     icon: "👾",
@@ -853,7 +966,7 @@ TicketBought { buyer: buyer.clone(), id }.publish(&env);`,
     nextQuest: "asset-forge",
   },
   {
-    id: 9,
+    id: 10,
     slug: "asset-forge",
     title: "Forja de activos",
     icon: "⚒",
@@ -949,10 +1062,126 @@ TicketBought { buyer: buyer.clone(), id }.publish(&env);`,
       achievement: { id: "token-smith", name: "Forja de tokens", icon: "🏅" },
       item: { id: "asset-contract", name: "Stellar Asset Contract", icon: "⚒" },
     },
+    nextQuest: "your-own-coin",
+  },
+  {
+    id: 11,
+    slug: "your-own-coin",
+    title: "Tu propia moneda",
+    icon: "🪙",
+    region: "lumina",
+    description: "Crea un token SEP-41 propio con la librería de OpenZeppelin para Stellar.",
+    story:
+      "Mira quiere una moneda para el observatorio: que la comunidad la use en cualquier contrato de Soroban, pero que solo el observatorio pueda emitirla.",
+    difficulty: "Intermedia",
+    estimatedTime: "30 min",
+    xp: 500,
+    prerequisites: ["asset-forge"],
+    objectives: [
+      { id: "lib", label: "Agrega OpenZeppelin Stellar Contracts al proyecto" },
+      { id: "sep41", label: "Implementa la interfaz SEP-41 con FungibleToken" },
+      { id: "owner", label: "Protege mint con la propiedad del contrato (Ownable)" },
+      { id: "mint", label: "Emite tokens y transfiérelos a otra cuenta" },
+    ],
+    concepts: ["SEP-41", "OpenZeppelin", "Tokens", "Ownable", "Eventos"],
+    build: [
+      {
+        title: "Por qué una librería",
+        body: "SEP-41 es la interfaz de tokens de Soroban: balance, transfer, approve, allowance, burn y metadatos. OpenZeppelin Stellar Contracts la implementa auditada, con sus eventos y el manejo de TTL de saldos y permisos; tú solo decides las reglas propias, como quién emite.",
+      },
+      {
+        title: "Dependencias",
+        body: "OpenZeppelin 0.8 depende de soroban-sdk 28: fija esa versión en el Cargo.toml del contrato aunque tu workspace use otra (Cargo admite ambas).",
+        code: `[dependencies]
+soroban-sdk = "28.0.0"
+stellar-tokens = "=0.8.0"
+stellar-access = "=0.8.0"
+stellar-macros = "=0.8.0"`,
+      },
+      {
+        title: "El token",
+        code: `use soroban_sdk::{contract, contractimpl, Address, Env, MuxedAddress, String};
+use stellar_access::ownable::{self, Ownable};
+use stellar_macros::only_owner;
+use stellar_tokens::fungible::{burnable::FungibleBurnable, Base, Compose, FungibleToken};
+
+#[contract]
+pub struct LumenToken;
+
+#[contractimpl]
+impl LumenToken {
+    pub fn __constructor(e: &Env, owner: Address, name: String, symbol: String) {
+        Base::set_metadata(e, 7, name, symbol);
+        ownable::set_owner(e, &owner);
+    }
+
+    #[only_owner]
+    pub fn mint(e: &Env, to: Address, amount: i128) {
+        Base::mint(e, &to, amount);
+    }
+}
+
+#[contractimpl(contracttrait)]
+impl FungibleToken for LumenToken {
+    type ContractType = Compose<(Base,)>;
+}
+
+#[contractimpl(contracttrait)]
+impl FungibleBurnable for LumenToken {}
+
+#[contractimpl(contracttrait)]
+impl Ownable for LumenToken {}`,
+      },
+      {
+        title: "Despliega, emite y transfiere",
+        command:
+          "stellar contract build\nstellar contract deploy --wasm target/wasm32v1-none/release/lumen_token.wasm --source-account builder --network testnet -- --owner $(stellar keys address builder) --name Lumen --symbol LUM\nstellar contract invoke --id CONTRACT_ID --source-account builder --network testnet -- mint --to $(stellar keys address builder) --amount 10000000000\nstellar contract invoke --id CONTRACT_ID --source-account builder --network testnet -- transfer --from $(stellar keys address builder) --to $(stellar keys address nova) --amount 2500000000",
+      },
+    ],
+    hints: [
+      {
+        level: "Concepto",
+        title: "Activo clásico o token propio",
+        body: "En «Forja de activos» el SAC expone un activo clásico con SEP-41. Un token propio es un contrato WASM: puedes agregar reglas (topes, listas de permitidos, pausas) que un activo clásico no tiene.",
+      },
+      {
+        level: "Orientación",
+        title: "contracttrait",
+        body: "#[contractimpl(contracttrait)] toma las implementaciones por defecto de la librería y las expone como funciones del contrato. Compose<(Base,)> es el token básico; otras combinaciones agregan extensiones como TotalSupply o AllowList.",
+      },
+      {
+        level: "Pseudocódigo",
+        title: "El proceso",
+        body: "constructor(owner, name, symbol) -> metadatos + propietario -> mint solo del propietario -> transfer entre cuentas -> eventos mint y transfer",
+      },
+      {
+        level: "Código",
+        title: "Consulta tu token",
+        code: "stellar contract invoke --id CONTRACT_ID --source-account builder --network testnet -- balance --account $(stellar keys address nova)",
+        body: "Las funciones de la librería usan los nombres de parámetro de SEP-41 (account, from, to, spender).",
+      },
+    ],
+    verification: {
+      github: { bonusXp: 75, minCommits: 3 },
+      type: "TOKEN_SEP41",
+      inputLabel: "ID de tu token",
+      placeholder: "CXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      helper:
+        "Comprobamos que tu cuenta desplegó el token (un WASM, no el contrato de un activo clásico), que responde la interfaz SEP-41 y que, en los últimos 7 días, emitió los eventos mint y transfer.",
+      events: [
+        { names: ["mint"], minAccounts: 1, label: "una emisión (evento mint)" },
+        { names: ["transfer"], minAccounts: 1, label: "una transferencia (evento transfer)" },
+      ],
+    },
+    rewards: {
+      xp: 500,
+      achievement: { id: "coin-minter", name: "Casa de moneda", icon: "🏅" },
+      item: { id: "sep41-token", name: "Token SEP-41", icon: "🪙" },
+    },
     nextQuest: "fund-the-impossible",
   },
   {
-    id: 10,
+    id: 12,
     slug: "fund-the-impossible",
     title: "Financia lo imposible",
     icon: "🏦",
@@ -1099,7 +1328,7 @@ pub struct Contributed {
     nextQuest: "security-dungeon",
   },
   {
-    id: 11,
+    id: 13,
     slug: "security-dungeon",
     title: "Mazmorra de seguridad",
     icon: "☠",
@@ -1231,7 +1460,7 @@ fn attacker_cannot_withdraw_victim_funds() {
     nextQuest: "verified-build",
   },
   {
-    id: 12,
+    id: 14,
     slug: "verified-build",
     title: "El sello del Guardián",
     icon: "🔏",
@@ -1311,7 +1540,7 @@ fn attacker_cannot_withdraw_victim_funds() {
     nextQuest: "final-boss",
   },
   {
-    id: 13,
+    id: 15,
     slug: "final-boss",
     title: "Jefe final — El mercado de Lumina",
     icon: "🐉",

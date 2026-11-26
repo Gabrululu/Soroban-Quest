@@ -4,6 +4,7 @@ import { XpBar } from "@/components/game/XpBar";
 import { useProgress } from "@/lib/game/progress";
 import { getLeaderboard } from "@/lib/stellar.functions";
 import { GithubAccount } from "@/components/game/GithubAccount";
+import { RecentAchievements } from "@/components/game/RecentAchievements";
 import { PlayerName, useIsMe } from "@/components/game/PlayerName";
 import { INVENTORY_CATALOG } from "@/lib/game/inventory";
 import { SKILL_BRANCHES } from "@/lib/game/skill-tree";
@@ -126,43 +127,7 @@ function Dashboard() {
               )}
             </section>
           </div>
-          <section className="border-t border-foreground pt-7">
-            <h2 className="mb-5 text-xl">Logros recientes</h2>
-            {state.achievements.length ? (
-              <div className="flex gap-3 overflow-x-auto pb-2">
-                {[...state.achievements]
-                  .reverse()
-                  .slice(0, 5)
-                  .map((a) => (
-                    <div
-                      key={a.id}
-                      className="flex min-h-32 min-w-32 flex-col items-center justify-center border border-secondary bg-secondary/10 p-4 text-center"
-                    >
-                      <span className="text-3xl">{a.icon}</span>
-                      <span className="mt-2 text-xs font-semibold">
-                        {(
-                          {
-                            "welcome-builder": "Te damos la bienvenida",
-                            "value-in-motion": "Valor en movimiento",
-                            "first-deployment": "Primer despliegue",
-                            "trust-nobody": "No confíes en nadie",
-                            "soroban-builder": "Sello de Soroban",
-                            "token-smith": "Forja de tokens",
-                            "bug-hunter": "Caza de errores",
-                            "crowd-builder": "Comunidad en marcha",
-                            "lumina-architect": "Corazón de Lumina",
-                          } as Record<string, string>
-                        )[a.id] ?? a.name}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-            ) : (
-              <p className="font-editorial italic text-muted-foreground">
-                Aún no tienes logros. Completa una misión para conseguir uno.
-              </p>
-            )}
-          </section>
+          <RecentAchievements />
         </div>
         <div className="flex flex-col gap-9 lg:col-span-5">
           <section className="bg-secondary p-6 text-foreground shadow-[8px_8px_0_var(--foreground)] sm:p-8">
